@@ -21,7 +21,10 @@ internal sealed class FakeCalendar : ICalendar
 
     public string Me() => MeAddress;
 
-    public IReadOnlyList<Segment> WorkPlan(DateOnly first, DateOnly last) => Plan;
+    /// <summary>Reading the work plan throws this until it's cleared.</summary>
+    public Exception? PlanFails { get; set; }
+
+    public IReadOnlyList<Segment> WorkPlan(DateOnly first, DateOnly last) => PlanFails is { } fail ? throw fail : Plan;
 
     public IReadOnlyList<Meeting> Events(DateOnly first, DateOnly last) =>
         Items.Where(e => e.End > first.ToDateTime(TimeOnly.MinValue) && e.Start < last.AddDays(1).ToDateTime(TimeOnly.MinValue)).ToList();
@@ -167,6 +170,6 @@ internal static class Make
     public static CliHost Host(FakeCalendar calendar, StringWriter output, DateTime? now = null) => new()
     {
         Out = output, Err = output, Env = _ => null, Now = () => now ?? Now, Calendar = _ => calendar, Sleep = _ => { },
-        Notify = (_, _) => { }, Lock = false,
+        Notify = (_, _) => { }, Lock = false, Settle = SettleTests.Off,
     };
 }

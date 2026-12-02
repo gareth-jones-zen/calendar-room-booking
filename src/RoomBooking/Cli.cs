@@ -23,6 +23,8 @@ public sealed class CliHost
         "Books meeting rooms for your Teams meetings on your office days, by your rules (calendar-room-booking run).");
     public string ProgramDir { get; init; } = AppContext.BaseDirectory;
     public bool Lock { get; init; } = true;
+    /// <summary>How a run retries just after a wake or logon (background-tools-lib's Settle); the machine's own by default.</summary>
+    public SettleOptions Settle { get; init; } = new() { What = "run" };
 }
 
 /// <summary>calendar-room-booking: meeting rooms for the Teams meetings you're going to on your office days, chosen by
@@ -118,14 +120,25 @@ public static class Cli
                     List(config, host);
                     return 0;
             }
-            using var held = host.Lock ? Locks.Exclusive("calendar-room-booking-" + Locks.Key(config.Path), 300) : null;
-            var code = options.Command switch
+            var loaded = config;
+            int Work()
             {
-                "plan" => Apply(config, host, write: false),
-                "run" => Apply(config, host, write: true),
-                "book" => BookOne(config, host, options),
-                _ => SkipOne(config, host, options),
-            };
+                // The lock is taken inside, so it's free while Settle waits between tries.
+                using var held = host.Lock ? Locks.Exclusive("calendar-room-booking-" + Locks.Key(loaded.Path), 300) : null;
+                return options.Command switch
+                {
+                    "plan" => Apply(loaded, host, write: false),
+                    "run" => Apply(loaded, host, write: true),
+                    "book" => BookOne(loaded, host, options),
+                    _ => SkipOne(loaded, host, options),
+                };
+            }
+            // A run just after a wake or logon that fails on the network or the sign-in is tried again quietly (after
+            // 15 s, then every 30 s) until settle_minutes have passed, and only then counted as a failure. Each try
+            // reads the state afresh, and a request whose answer was lost is never transient, so nothing is sent twice.
+            var code = options.Command == "run"
+                ? Settle.Run(Work, Logger.Create(config.LogFile, null, clock: host.Now), host.Settle)
+                : Work();
             if (options.Command == "run")
                 ForgetFailure(config);
             return code;
@@ -419,14 +432,14 @@ public static class Cli
     {
         try
         {
-            Logger.Create(config.LogFile, null, clock: host.Now)($"run failed: {error.GetType().Name}: {error.Message}");
+            Logger.Create(config.LogFile, null, clock: host.Now)($"run failed: {FailureText.Line(error)}{Settle.Note(error)}");
             var state = LoadFailures(config.StateFile);
             var failures = (state["failures"]?.GetValue<int>() ?? 0) + 1;
             state["failures"] = failures;
             if (state["notified"] is null && (failures >= 3 || error is SignInNeededException or SafetyStop))
             {
                 if (config.Notify)
-                    host.Notify("calendar-room-booking couldn't run", [error.Message, $"Log: {config.LogFile}"]);
+                    host.Notify("calendar-room-booking couldn't run", [error.Message + Settle.Note(error), $"Log: {config.LogFile}"]);
                 state["notified"] = host.Now().ToString("yyyy-MM-ddTHH:mm:ss", En);
             }
             new State(state).Save(config.StateFile);

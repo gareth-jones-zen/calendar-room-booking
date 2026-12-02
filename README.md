@@ -142,6 +142,14 @@ are raised. Item types: `ask`, `may-have-gone`, `no-room`.
 is logged, and notified on the third failure in a row (or at once for a sign-in or a safety stop), once, until a run
 succeeds.
 
+**Just after a wake or logon (0.3.0), a network or sign-in failure is tried again quietly** (background-tools-lib's
+Settle): after 15 seconds, then every 30, until it works or `settle_minutes` (default 5) have passed. Each try reads the
+state afresh, and a request whose answer was lost is never retried, so nothing is asked for twice. Each held try is one
+log line (`settle: held, not notified: ...`); only a failure still there after the window counts, and its log line and
+notification add when it started ("also failing since 08:44, just after waking"). At any other time a failure counts
+at once, as before. The state file is replaced with a retry if another program has it open for a moment, and a replace
+that still fails names the file.
+
 ### Known limitations
 
 - **Rooms are never given back.** A room forwarded for a meeting you attend stays booked if the day stops being an
@@ -225,6 +233,7 @@ max_bookings = 10
 max_attempts = 2
 answer_wait_minutes = 10
 notify = true
+settle_minutes = 5                # optional (0.3.0; top level, usually from the base file): how long after a wake or logon a failure is retried quietly; 0 to 60, 0 off
 room_category = "Room"
 no_room_category = "No room"
 responses = ["accepted", "tentativelyAccepted"]

@@ -93,7 +93,7 @@ public sealed class Config
         "login_hint", "tenant", "msal_cache", "log_file", "state_file", "time_zone", "enabled", "mode", "days_ahead",
         "max_minutes", "join_gap_minutes", "max_bookings", "max_attempts", "answer_wait_minutes", "notify",
         "room_category", "no_room_category", "responses", "forward_comment", "default_rooms", "room_floors", "rooms",
-        "skip", "rules", "leave", "schedule", "review", "journal_file",
+        "skip", "rules", "leave", "schedule", "review", "journal_file", Settling.SettingName,
     ];
 
     private static readonly string[] RuleKeys =
@@ -197,6 +197,16 @@ public sealed class Config
         foreach (var key in raw.Keys)
             if (!KnownKeys.Contains(key))
                 throw new UsageException($"{full}: unknown setting '{key}' (known: {string.Join(", ", KnownKeys)}).");
+        try
+        {
+            // settle_minutes (top level, usually from the base): how long after a wake or logon a failure is retried
+            // quietly rather than counted (background-tools-lib's Settle); 5 by default, 0 off.
+            Settling.Configure(raw, full);
+        }
+        catch (FormatException error)
+        {
+            throw new UsageException(error.Message);
+        }
 
         var folder = System.IO.Path.GetDirectoryName(full)!;
         var expandWith = env;

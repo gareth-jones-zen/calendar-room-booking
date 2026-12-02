@@ -1,6 +1,7 @@
 using System.Globalization;
 using System.Text.Json;
 using System.Text.Json.Nodes;
+using WinBackground;
 
 namespace RoomBooking;
 
@@ -54,10 +55,8 @@ public sealed class State
 
     public void Save(string path)
     {
-        Directory.CreateDirectory(Path.GetDirectoryName(Path.GetFullPath(path))!);
-        var temp = path + ".tmp";
-        File.WriteAllText(temp, PyCompat.PyJson.Dump(Data, 2, false));
-        File.Move(temp, path, true);
+        AtomicFile.Write(path, System.Text.Encoding.UTF8.GetBytes(PyCompat.PyJson.Dump(Data, 2, false)),
+            "calendar-room-booking's record of rooms asked for");
     }
 
     public IReadOnlyList<Attempt> Attempts(string key) =>

@@ -312,7 +312,7 @@ public sealed class RunTests
         var calendarDeclines = new DecliningCalendar(calendar, "room3.1@example.com");
         var output = new StringWriter();
         var code = Cli.Run(["--config", config.Path, "run"], Host(calendar, output) is var h
-            ? new CliHost { Out = output, Err = output, Env = _ => null, Now = () => Now, Calendar = _ => calendarDeclines, Sleep = _ => { }, Notify = (_, _) => { }, Lock = false }
+            ? new CliHost { Out = output, Err = output, Env = _ => null, Now = () => Now, Calendar = _ => calendarDeclines, Sleep = _ => { }, Notify = (_, _) => { }, Lock = false, Settle = SettleTests.Off }
             : h);
         Assert.Equal(0, code);
         Assert.Equal(["add Room 3.1 to My review", "add Room 3.2 to My review"], calendar.Writes);
