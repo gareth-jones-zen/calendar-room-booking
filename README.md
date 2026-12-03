@@ -276,7 +276,9 @@ at_logon = true
 ```
 
 `autostart on` registers the task from it and records it in the task's description; `autostart status` says when the
-settings have changed since (run `autostart on` again). A run outside `hours` or `days` does nothing.
+settings have changed since (run `autostart on` again). A run outside `hours` or `days` does nothing. A change Task
+Scheduler refuses, or another copy's task, is one line and exit 1 (0.3.1), with "Run `autostart on` again in a
+minute." where trying again may help.
 
 ## Building
 
