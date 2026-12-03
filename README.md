@@ -149,7 +149,11 @@ log line (`settle: held, not notified: ...`); only a failure still there after t
 notification add when it started ("also failing since 08:44, just after waking"). At any other time a failure counts
 at once, as before. Graph throttling a read (a 429, or a 503 with a `Retry-After`) is held the same way (0.3.2): every
 tool runs at once on a wake, and Graph's own tries now wait at most a minute for its `Retry-After`. A request for a room
-still throttled after Graph's tries is logged as refused, nothing sent, and asked again on the next run. The state file is replaced with a retry if another program has it open for a moment, and a replace
+still throttled after Graph's tries is logged as refused, nothing sent, and asked again on the next run. From 0.3.3 at
+most three Outlook requests are in flight at once across all the tools (background-tools-lib's cap; Exchange allows
+about four per app per mailbox): the calendar reads and a room request (`forward`) wait for a slot, held for the call
+alone (a wait over 5 seconds is logged; after 2 minutes the call goes ahead anyway), and waiting happens before
+anything is sent, so a request is never sent twice; the work plan (`workHoursAndLocations`) isn't capped. The state file is replaced with a retry if another program has it open for a moment, and a replace
 that still fails names the file.
 
 ### Known limitations
