@@ -147,7 +147,9 @@ Settle): after 15 seconds, then every 30, until it works or `settle_minutes` (de
 state afresh, and a request whose answer was lost is never retried, so nothing is asked for twice. Each held try is one
 log line (`settle: held, not notified: ...`); only a failure still there after the window counts, and its log line and
 notification add when it started ("also failing since 08:44, just after waking"). At any other time a failure counts
-at once, as before. The state file is replaced with a retry if another program has it open for a moment, and a replace
+at once, as before. Graph throttling a read (a 429, or a 503 with a `Retry-After`) is held the same way (0.3.2): every
+tool runs at once on a wake, and Graph's own tries now wait at most a minute for its `Retry-After`. A request for a room
+still throttled after Graph's tries is logged as refused, nothing sent, and asked again on the next run. The state file is replaced with a retry if another program has it open for a moment, and a replace
 that still fails names the file.
 
 ### Known limitations

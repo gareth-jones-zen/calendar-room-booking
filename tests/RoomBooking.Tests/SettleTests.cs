@@ -69,6 +69,25 @@ public sealed class SettleTests
     }
 
     [Fact]
+    public void Graph_throttling_just_after_waking_is_held_and_the_room_is_booked_once()
+    {
+        // 0.3.2 (background-tools-lib e359e59): a 429 reading the calendar, as on a wake when every tool runs at once,
+        // is held like the network.
+        var (config, calendar, _) = Setup(extra: "mode = \"act\"");
+        calendar.Items.Add(Meeting("My review", At(Thu, 13), 30, "me", "sam", "jo"));
+        calendar.PlanFails = new GraphRequestException(System.Net.HttpStatusCode.TooManyRequests, "GET", "/me/calendarView",
+            """{"error":{"code":"TooManyRequests","message":"ApplicationThrottled"}}""", TimeSpan.FromSeconds(10));
+        Assert.Equal(0, Run(config, calendar, clearAfter: 2));
+        Assert.Equal([TimeSpan.FromSeconds(15), TimeSpan.FromSeconds(30)], waits);
+        Assert.Contains("settle: held, not notified: run failed", Log(config));
+        Assert.Contains("(throttled: ", Log(config));
+        Assert.Contains("settle: run worked on try 3", Log(config));
+        Assert.DoesNotContain("run failed:", Log(config));
+        Assert.Empty(notes);
+        Assert.Single(calendar.Writes);
+    }
+
+    [Fact]
     public void A_sign_in_still_failing_after_the_window_is_notified_once_with_when_it_started()
     {
         var (config, calendar, _) = Setup(extra: "mode = \"act\"");
