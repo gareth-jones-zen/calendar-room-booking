@@ -142,6 +142,10 @@ are raised. Item types: `ask`, `may-have-gone`, `no-room`.
 is logged, and notified on the third failure in a row (or at once for a sign-in or a safety stop), once, until a run
 succeeds.
 
+**Each run's done line in the log says how long it took** (0.3.4: "...; nothing booked; 0 item(s) raised (took
+5.2 s)"), so a slow run shows without timing it; `plan` logs nothing, as before. Graph's own retries, slow calls and
+waits for an Outlook slot go to the same log.
+
 **Just after a wake or logon (0.3.0), a network or sign-in failure is tried again quietly** (background-tools-lib's
 Settle): after 15 seconds, then every 30, until it works or `settle_minutes` (default 5) have passed. Each try reads the
 state afresh, and a request whose answer was lost is never retried, so nothing is asked for twice. Each held try is one

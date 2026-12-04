@@ -234,6 +234,28 @@ public sealed class RunTests
         new ReviewQueue.QueueFile(Path.Combine(folder, "review.json")).Items("calendar-room-booking").ToList();
 
     [Fact]
+    public void A_runs_done_line_in_the_log_says_how_long_it_took_and_a_plan_logs_nothing()
+    {
+        var (config, calendar, _) = Setup();
+        calendar.Items.Add(Meeting("Peer 1:1", At(Thu, 11), 30, "alex"));
+        var output = new StringWriter();
+        var host = Host(calendar, output);
+        Assert.Equal(0, Cli.Run(["--config", config.Path, "plan"], new CliHost
+        {
+            Out = host.Out, Err = host.Err, Env = host.Env, Now = host.Now, Calendar = host.Calendar, Sleep = host.Sleep,
+            Notify = host.Notify, Lock = false, Settle = SettleTests.Off, Elapsed = () => TimeSpan.FromMilliseconds(5_240),
+        }));
+        Assert.False(File.Exists(config.LogFile));
+        Assert.Equal(0, Cli.Run(["--config", config.Path, "run"], new CliHost
+        {
+            Out = host.Out, Err = host.Err, Env = host.Env, Now = host.Now, Calendar = host.Calendar, Sleep = host.Sleep,
+            Notify = host.Notify, Lock = false, Settle = SettleTests.Off, Elapsed = () => TimeSpan.FromMilliseconds(5_240),
+        }));
+        Assert.Matches(@"item\(s\) raised \(took 5\.2 s\)\r?\n", File.ReadAllText(config.LogFile));
+        Assert.DoesNotContain("took", output.ToString());   // the log only
+    }
+
+    [Fact]
     public void Ask_mode_writes_nothing_and_raises_one_item_per_day_once()
     {
         var (config, calendar, folder) = Setup();

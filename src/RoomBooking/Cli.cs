@@ -25,6 +25,8 @@ public sealed class CliHost
     public bool Lock { get; init; } = true;
     /// <summary>How a run retries just after a wake or logon (background-tools-lib's Settle); the machine's own by default.</summary>
     public SettleOptions Settle { get; init; } = new() { What = "run" };
+    /// <summary>How long the run has taken, for its done line in the log (0.3.4); null: timed from the start of Cli.Run.</summary>
+    public Func<TimeSpan>? Elapsed { get; init; }
 }
 
 /// <summary>calendar-room-booking: meeting rooms for the Teams meetings you're going to on your office days, chosen by
@@ -81,6 +83,8 @@ public static class Cli
     public static int Run(IReadOnlyList<string> argv, CliHost? host = null)
     {
         host ??= new CliHost();
+        var started = System.Diagnostics.Stopwatch.StartNew();
+        var elapsed = host.Elapsed ?? (() => started.Elapsed);
         Options options;
         try
         {
@@ -127,8 +131,8 @@ public static class Cli
                 using var held = host.Lock ? Locks.Exclusive("calendar-room-booking-" + Locks.Key(loaded.Path), 300) : null;
                 return options.Command switch
                 {
-                    "plan" => Apply(loaded, host, write: false),
-                    "run" => Apply(loaded, host, write: true),
+                    "plan" => Apply(loaded, host, write: false, elapsed),
+                    "run" => Apply(loaded, host, write: true, elapsed),
                     "book" => BookOne(loaded, host, options),
                     _ => SkipOne(loaded, host, options),
                 };
@@ -180,7 +184,7 @@ public static class Cli
         return (plans, calendar);
     }
 
-    private static int Apply(Config config, CliHost host, bool write)
+    private static int Apply(Config config, CliHost host, bool write, Func<TimeSpan> elapsed)
     {
         var log = write ? Logger.Create(config.LogFile, null, clock: host.Now) : (_ => { });
         if (!config.Enabled)
@@ -260,10 +264,13 @@ public static class Cli
             var did = book.Count == 0 ? "nothing booked"
                 : string.Join(", ", outcomes.Select(kv => $"{kv.Value} {kv.Key.ToString().ToLowerInvariant()}"));
             host.Out.WriteLine($"{summary}; {did}; {raised} item(s) raised");
-            log($"{summary}; {did}; {raised} item(s) raised");
+            log($"{summary}; {did}; {raised} item(s) raised (took {Took(elapsed())})");
         }
         return outcomes.ContainsKey(Outcome.MayHaveGone) ? 1 : 0;
     }
+
+    /// <summary>"5.2 s": how long a run took, for its done line in the log (0.3.4).</summary>
+    internal static string Took(TimeSpan time) => $"{time.TotalSeconds.ToString("0.0", En)} s";
 
     private static bool NextFree(ICalendar calendar, Room room, Meeting m)
     {
