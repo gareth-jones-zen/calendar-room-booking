@@ -14,5 +14,6 @@
   </ItemGroup>
   <ItemGroup>
     <None Include="..\..\calendar-room-booking.example.toml" CopyToOutputDirectory="PreserveNewest" />
+    <Compile Include="$(BackgroundToolsLib)tests\Shared\TestTemp.cs" Link="TestTemp.cs" />
   </ItemGroup>
 </Project>

@@ -153,8 +153,7 @@ internal static class Make
     /// calendar with an office day on Thursday 26 November, 08:00-17:00, and every room empty.</summary>
     public static (Config Config, FakeCalendar Calendar, string Folder) Setup(string? settings = null, string extra = "")
     {
-        var folder = Path.Combine(Path.GetTempPath(), "room-booking-tests", Guid.NewGuid().ToString("N"));
-        Directory.CreateDirectory(folder);
+        var folder = TestTemp.NewFolder("rb");   // goes with the run's folder
         var path = Path.Combine(folder, "settings.toml");
         // extra replaces the mode line: other top-level keys, such as mode = "act".
         File.WriteAllText(path, "state_file = \"state.json\"\nlog_file = \"log.txt\"\n" + (settings ?? Settings).Replace("mode = \"ask\"", extra.Length > 0 ? extra : "mode = \"ask\""));

@@ -449,8 +449,7 @@ public sealed class SettingsTests
     [Fact]
     public void The_example_settings_load()
     {
-        var folder = Path.Combine(Path.GetTempPath(), "room-booking-tests", Guid.NewGuid().ToString("N"));
-        Directory.CreateDirectory(folder);
+        var folder = TestTemp.NewFolder("rb");
         var example = Path.Combine(AppContext.BaseDirectory, "calendar-room-booking.example.toml");
         var text = File.ReadAllText(example).Replace("base = \"base-config.toml\"", "");
         var path = Path.Combine(folder, "settings.toml");
@@ -469,8 +468,7 @@ public sealed class SettingsTests
     [InlineData("colour = 1", "unknown setting 'colour'")]
     public void Bad_settings_say_what_is_wrong(string line, string message)
     {
-        var folder = Path.Combine(Path.GetTempPath(), "room-booking-tests", Guid.NewGuid().ToString("N"));
-        Directory.CreateDirectory(folder);
+        var folder = TestTemp.NewFolder("rb");
         var path = Path.Combine(folder, "settings.toml");
         File.WriteAllText(path, line + "\n[[rooms]]\nname = \"R\"\naddress = \"r@example.com\"\n");
         Assert.Contains(message, Assert.Throws<UsageException>(() => Config.Load(path, _ => null)).Message);

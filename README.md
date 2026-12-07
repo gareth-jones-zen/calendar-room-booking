@@ -315,6 +315,9 @@ dotnet test -c Release
 dotnet publish src/RoomBooking.Console -c Release -r win-x64 -o out    # Native AOT
 ```
 
+A test run writes only under `%TEMP%\tool-tests\RoomBooking.Tests\<run>\` (background-tools-lib's shared `TestTemp`),
+removed when the run ends; `TOOL_TESTS_KEEP=1` keeps it to look at.
+
 A tag `vX.Y.Z` builds a release (`.github/workflows/release.yml`), against the library commit pinned there.
 
 **This is a personal project. It is not an official product of any employer**, and isn't supported by one.

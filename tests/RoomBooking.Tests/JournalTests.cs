@@ -126,8 +126,7 @@ public sealed class JournalTests
     [Fact]
     public void Journal_file_comes_from_a_base_with_its_path_variables()
     {
-        var folder = Path.Combine(Path.GetTempPath(), "room-booking-tests", Guid.NewGuid().ToString("N"));
-        Directory.CreateDirectory(folder);
+        var folder = TestTemp.NewFolder("rb");
         File.WriteAllText(Path.Combine(folder, "base-config.toml"), $"journal_file = '%SHARED%/journal.jsonl'\n[paths]\nSHARED = '{folder}\\shared'\n");
         var path = Path.Combine(folder, "settings.toml");
         File.WriteAllText(path, "base = 'base-config.toml'\nstate_file = \"state.json\"\nlog_file = \"log.txt\"\n");
