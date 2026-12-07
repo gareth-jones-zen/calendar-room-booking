@@ -256,6 +256,31 @@ public sealed class RunTests
     }
 
     [Fact]
+    public void The_done_line_is_timed_awake_and_says_when_the_machine_slept_during_the_run()
+    {
+        // 0.3.5: on 6 Dec 2026 a run frozen by a weekend's sleep logged "(took 127719.9 s)".
+        var (config, calendar, _) = Setup();
+        var host = Host(calendar, new StringWriter());
+        Assert.Equal(0, Cli.Run(["--config", config.Path, "run"], new CliHost
+        {
+            Out = host.Out, Err = host.Err, Env = host.Env, Now = host.Now, Calendar = host.Calendar, Sleep = host.Sleep,
+            Notify = host.Notify, Lock = false, Settle = SettleTests.Off,
+            Elapsed = () => TimeSpan.FromSeconds(12.4), Asleep = () => new TimeSpan(35, 31, 36),
+        }));
+        Assert.EndsWith("item(s) raised (took 12.4 s, plus 35 h 31 min asleep)", File.ReadAllLines(config.LogFile)[^1]);
+
+        // The real clock, and no sleep: the line as it was.
+        Assert.Equal(0, Cli.Run(["--config", config.Path, "run"], new CliHost
+        {
+            Out = host.Out, Err = host.Err, Env = host.Env, Now = host.Now, Calendar = host.Calendar, Sleep = host.Sleep,
+            Notify = host.Notify, Lock = false, Settle = SettleTests.Off,
+        }));
+        var last = File.ReadAllLines(config.LogFile)[^1];
+        Assert.Matches(@"item\(s\) raised \(took \d+\.\d s\)$", last);
+        Assert.DoesNotContain("asleep", last);
+    }
+
+    [Fact]
     public void Ask_mode_writes_nothing_and_raises_one_item_per_day_once()
     {
         var (config, calendar, folder) = Setup();

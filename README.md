@@ -145,6 +145,19 @@ succeeds.
 **Each run's done line in the log says how long it took** (0.3.4: "...; nothing booked; 0 item(s) raised (took
 5.2 s)"), so a slow run shows without timing it; `plan` logs nothing, as before. Graph's own retries, slow calls and
 waits for an Outlook slot go to the same log.
+**From 0.3.5 that time is the run's time awake** (background-tools-lib's `AwakeClock`): on 6 Dec 2026 a run frozen by a
+weekend's sleep logged "(took 127719.9 s)". A run the machine slept through now says so after the time, "(took 12.4 s,
+plus 35 h 31 min asleep)"; the number keeps its place, with no sleep the line is as before, and a line with "asleep" in
+it is approximate (up to 15 s of each sleep counts as awake).
+
+**A 401 gets one fresh token and one more send (0.3.5, the library's).** A token is checked and then used, and a run
+suspended between the two (a laptop asleep mid-run) woke and sent one hours expired, which failed the run with Graph
+401 "Invalid token lifetime". Now the Graph client drops the held token, asks for a new one silently and sends the same
+request once more, logged as `Graph 401 (InvalidAuthenticationToken: Invalid token lifetime.): token renewed, sending
+again`. Once per call, for any method, a room request included: a 401 is a refusal before any service sees the request,
+so nothing is asked for twice. With no new token to be had, or a 401 again, the first 401 fails the run as before; it
+never opens a browser; and **a request that got a 5xx or lost its answer is still never sent again.** The client also
+refuses an address with a control character in it before anything is sent.
 
 **Just after a wake or logon (0.3.0), a network or sign-in failure is tried again quietly** (background-tools-lib's
 Settle): after 15 seconds, then every 30, until it works or `settle_minutes` (default 5) have passed. Each try reads the

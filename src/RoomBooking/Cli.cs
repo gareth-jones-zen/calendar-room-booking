@@ -25,8 +25,12 @@ public sealed class CliHost
     public bool Lock { get; init; } = true;
     /// <summary>How a run retries just after a wake or logon (background-tools-lib's Settle); the machine's own by default.</summary>
     public SettleOptions Settle { get; init; } = new() { What = "run" };
-    /// <summary>How long the run has taken, for its done line in the log (0.3.4); null: timed from the start of Cli.Run.</summary>
+    /// <summary>How long the run has taken, for its done line in the log (0.3.4); null: timed from the start of Cli.Run,
+    /// in time awake (0.3.5, background-tools-lib's AwakeClock).</summary>
     public Func<TimeSpan>? Elapsed { get; init; }
+    /// <summary>How long the machine slept during the run, for the done line's ", plus 35 h 31 min asleep" (0.3.5); null:
+    /// the same clock's.</summary>
+    public Func<TimeSpan>? Asleep { get; init; }
 }
 
 /// <summary>calendar-room-booking: meeting rooms for the Teams meetings you're going to on your office days, chosen by
@@ -83,8 +87,9 @@ public static class Cli
     public static int Run(IReadOnlyList<string> argv, CliHost? host = null)
     {
         host ??= new CliHost();
-        var started = System.Diagnostics.Stopwatch.StartNew();
-        var elapsed = host.Elapsed ?? (() => started.Elapsed);
+        // Time awake, not a Stopwatch (0.3.5): on 6 Dec 2026 a run frozen by a weekend's sleep logged "took 127719.9 s".
+        using var awake = AwakeClock.StartNew();
+        Func<(TimeSpan Awake, TimeSpan Asleep)> elapsed = () => (host.Elapsed?.Invoke() ?? awake.Elapsed, host.Asleep?.Invoke() ?? awake.Asleep);
         Options options;
         try
         {
@@ -184,7 +189,7 @@ public static class Cli
         return (plans, calendar);
     }
 
-    private static int Apply(Config config, CliHost host, bool write, Func<TimeSpan> elapsed)
+    private static int Apply(Config config, CliHost host, bool write, Func<(TimeSpan Awake, TimeSpan Asleep)> elapsed)
     {
         var log = write ? Logger.Create(config.LogFile, null, clock: host.Now) : (_ => { });
         if (!config.Enabled)
@@ -264,7 +269,8 @@ public static class Cli
             var did = book.Count == 0 ? "nothing booked"
                 : string.Join(", ", outcomes.Select(kv => $"{kv.Value} {kv.Key.ToString().ToLowerInvariant()}"));
             host.Out.WriteLine($"{summary}; {did}; {raised} item(s) raised");
-            log($"{summary}; {did}; {raised} item(s) raised (took {Took(elapsed())})");
+            var (took, asleep) = elapsed();
+            log($"{summary}; {did}; {raised} item(s) raised (took {Took(took)}{AwakeClock.AsleepNote(asleep)})");
         }
         return outcomes.ContainsKey(Outcome.MayHaveGone) ? 1 : 0;
     }
