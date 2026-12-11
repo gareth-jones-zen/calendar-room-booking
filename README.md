@@ -173,6 +173,31 @@ alone (a wait over 5 seconds is logged; after 2 minutes the call goes ahead anyw
 anything is sent, so a request is never sent twice; the work plan (`workHoursAndLocations`) isn't capped. The state file is replaced with a retry if another program has it open for a moment, and a replace
 that still fails names the file.
 
+### Pause
+
+**Every room request goes through the pause gate first** (background-tools-lib's
+[WriteDoor](https://github.com/gareth-jones-zen/background-tools-lib#writedoor-v01-11-dec-2026)), so `right-hand pause`
+stops it without touching the scheduled task. It reads `pause_file` (top level, usually from the base file: by
+convention `pause_file = "%EA_LOCAL%/pause.json"`) afresh before each request, the next room after a decline included.
+Without `pause_file` it's never paused.
+
+| Command | Who | Soft pause (`all` or `calendar-room-booking`) | Hard pause, or a pause file that won't read |
+|---|---|---|---|
+| `run`, act mode | `auto` | Held: no room asked, nothing recorded | Held |
+| `book MEETING --yes` | `hand` | Goes, with one line saying so | Refused, exit 2, nothing sent |
+| `run` in ask mode, `plan`, `book` without `--yes`, `skip`, `list`, `rooms` | | Send nothing, so never asked: ask mode's review items are still raised; `plan` and the `book` preview say what the pause means | The same |
+
+- **A held request isn't replayed.** The run prints and logs the pause once ("Paused (all) since Wed 16 Dec 17:30, until
+  Mon 4 Jan 09:00: leave: held, nothing sent."), says each meeting's room was "not asked while paused", logs each
+  (`room request: held, nothing sent (...)`), and ends its done line with `paused: would ask 2 rooms, nothing sent`;
+  exit 0. Nothing goes in the state file, so the first run after the pause judges each meeting afresh and asks then.
+- **A pause taken after a room declined** leaves the next room for the first run after it; the meeting isn't counted
+  as "no room".
+- **No review item for a held request**: nothing is lost, as the next run re-derives it.
+- **No outbound guard**: a request is a meeting already in the owner's calendar, sent to a room's mailbox (the
+  outbound-guard design gives this tool none).
+- **`calendar-room-booking capabilities`** prints `pause`, one capability a line, for right-hand's `pause status`.
+
 ### Known limitations
 
 - **Rooms are never given back.** A room forwarded for a meeting you attend stays booked if the day stops being an
@@ -223,6 +248,7 @@ calendar-room-booking rooms                   the rooms in the order they're tri
 calendar-room-booking autostart on            run on the [schedule] (off, restart, status)
 calendar-room-booking sign-in                 sign in to Microsoft (once; opens a browser)
 calendar-room-booking config                  create the settings file (if missing) and say where it is
+calendar-room-booking capabilities            what it honours, one per line (pause)
 ```
 
 `MEETING` is an event id or `"YYYY-MM-DD HH:MM"` (its start; the date and time may also be two arguments). `book`
@@ -230,7 +256,8 @@ books whatever the rules say (and clears a `skip`), on any day, but never a meet
 earlier request may have gone; `--room` takes a name or address from `[[rooms]]` and must be free. `plan`, `list` and
 `rooms` only read.
 
-**Exit codes:** 0 done; 1 failed, stopped for safety, or a request that may have gone; 2 settings, arguments or sign-in.
+**Exit codes:** 0 done (a run held by a pause included); 1 failed, stopped for safety, or a request that may have gone;
+2 settings, arguments or sign-in, or a `book --yes` refused (a hard pause among the reasons: nothing sent).
 
 ## Settings
 
@@ -247,6 +274,7 @@ time_zone = "GMT Standard Time"
 log_file = "..."                  # default %LOCALAPPDATA%\calendar-room-booking\calendar-room-booking.log
 state_file = "..."                # the send-once record; default %LOCALAPPDATA%\calendar-room-booking\state.json
 journal_file = "..."              # optional: the shared activity journal (0.2.0; usually from the base file)
+pause_file = "..."                # optional: right-hand's pause file, read before every room request (usually from the base file); none: never paused
 enabled = true
 mode = "ask"                      # or "act"
 days_ahead = 14

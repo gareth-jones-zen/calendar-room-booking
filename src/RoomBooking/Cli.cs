@@ -1,6 +1,7 @@
 using System.Globalization;
 using System.Reflection;
 using System.Text.Json.Nodes;
+using BackgroundTools.WriteDoor;
 using M365Graph;
 using MeetingRooms;
 using WinBackground;
@@ -41,7 +42,7 @@ public static class Cli
     public const string TaskName = "calendar-room-booking run";
     public const string BackgroundExe = "calendar-room-booking-background.exe";
 
-    private const string Usage = "usage: calendar-room-booking [-h] [--version] [--config CONFIG] {plan,run,book,skip,list,rooms,autostart,sign-in,config} ...";
+    private const string Usage = "usage: calendar-room-booking [-h] [--version] [--config CONFIG] {plan,run,book,skip,list,rooms,autostart,sign-in,config,capabilities} ...";
 
     // Explicit "\n" throughout (a raw literal would take the .cs file's line endings).
     public const string Help =
@@ -57,14 +58,21 @@ public static class Cli
         "    calendar-room-booking rooms                   the rooms in the order they're tried, per rule\n" +
         "    calendar-room-booking autostart on            run on the [schedule] (off, restart, status)\n" +
         "    calendar-room-booking sign-in                 sign in to Microsoft (once; opens a browser)\n" +
-        "    calendar-room-booking config                  create the settings file (if missing) and say where it is\n\n" +
+        "    calendar-room-booking config                  create the settings file (if missing) and say where it is\n" +
+        "    calendar-room-booking capabilities            what it honours, one per line (pause)\n\n" +
         "MEETING is an event id, or \"YYYY-MM-DD HH:MM\" (its start).\n\n" +
+        "While right-hand pause is in force (pause_file), a run asks no room and says what it would have booked;\n" +
+        "book --yes goes through a soft pause and is refused (exit 2) by a hard one.\n\n" +
         "options:\n" +
         "  -h, --help       show this help message and exit\n" +
         "  --version        show program's version number and exit\n" +
         "  --config CONFIG  settings file (default %APPDATA%\\calendar-room-booking\\config.toml)\n";
 
-    private static readonly string[] Commands = ["plan", "run", "book", "skip", "list", "rooms", "autostart", "sign-in", "config"];
+    private static readonly string[] Commands = ["plan", "run", "book", "skip", "list", "rooms", "autostart", "sign-in", "config", "capabilities"];
+
+    /// <summary>What this version honours, for right-hand's manifest and <c>pause status</c>: the pause gate before every
+    /// room request (no outbound guard: the outbound-guard design gives this tool none).</summary>
+    public static readonly IReadOnlyList<string> Capabilities = [Pause.Capability];
     private static readonly CultureInfo En = CultureInfo.InvariantCulture;
 
     public static string Version =>
@@ -108,6 +116,12 @@ public static class Cli
         Config? config = null;
         try
         {
+            if (options.Command == "capabilities")
+            {
+                foreach (var capability in Capabilities)
+                    host.Out.WriteLine(capability);
+                return 0;
+            }
             if (options.Command == "config")
             {
                 host.Out.WriteLine(RoomBooking.Config.CreateDefault(options.Config ?? host.Env(RoomBooking.Config.EnvConfig), host.Env));
@@ -212,6 +226,9 @@ public static class Cli
 
         if (!write)
         {
+            var gate = Pause.Read(config.PauseFile).For(Prog, Clock(host)());
+            if (config.Act && gate.Holds(Actor.Auto))
+                host.Out.WriteLine($"{Capital(gate.Describe(Clock(host)(), config.TimeZone)!)}: a run books nothing until it ends.");
             host.Out.WriteLine(config.Act
                 ? "mode = act: a run books the meetings marked \"book\" and asks about the rest in the review queue."
                 : "mode = ask: a run books nothing; it asks about these in the review queue.");
@@ -226,20 +243,49 @@ public static class Cli
         }
 
         var outcomes = new Dictionary<Outcome, int>();
+        // The pause gate before every room request (0.4.0, see Door): a request held is counted, not sent, and nothing is
+        // recorded for it, so the first run after the pause judges the meeting afresh and books it if it still wants one.
+        var door = book.Count > 0 ? Door(config, host, log) : null;
+        var held = 0;
+        bool Held()
+        {
+            var pass = door!.Check(Actor.Auto, "room request");
+            if (pass.Go)
+                return false;
+            if (held == 0)
+                pass.Say(host.Out);
+            held++;
+            return true;
+        }
         foreach (var c in book.OrderBy(c => c.Meeting.Start))
         {
+            if (Held())
+            {
+                host.Out.WriteLine($"  {c.Meeting.Start:ddd dd/MM HH:mm} {c.Meeting.Subject}: {c.Choice!.Name} not asked while paused.");
+                continue;
+            }
             var (outcome, message) = Booker.Book(config, calendar, state, c.Meeting, c.Choice!, log, host.Sleep, host.Now(), ActivityJournal.By.Auto, c.WantWhy);
+            var retryHeld = false;
             if (outcome == Outcome.Declined && state.Attempts(c.Meeting.Key).Count(a => a.State == "done") < config.MaxAttempts
                 && c.Order.FirstOrDefault(o => o.Room != c.Choice && !state.Attempts(c.Meeting.Key).Any(a => string.Equals(a.Room, o.Room.Address, StringComparison.OrdinalIgnoreCase)))
                     is { } next && NextFree(calendar, next.Room, c.Meeting))
             {
-                log($"{c.Choice!.Name} declined {c.Meeting.Start:dd/MM HH:mm} \"{c.Meeting.Subject}\": trying {next.Room.Name}");
-                (outcome, message) = Booker.Book(config, calendar, state, c.Meeting, next.Room, log, host.Sleep, host.Now(), ActivityJournal.By.Auto,
-                    $"{c.WantWhy}; {c.Choice!.Name} declined");
+                if (Held())
+                {
+                    // Paused since the first request: the next room is left for the first run after the pause.
+                    retryHeld = true;
+                    message += $" {next.Room.Name} not asked while paused.";
+                }
+                else
+                {
+                    log($"{c.Choice!.Name} declined {c.Meeting.Start:dd/MM HH:mm} \"{c.Meeting.Subject}\": trying {next.Room.Name}");
+                    (outcome, message) = Booker.Book(config, calendar, state, c.Meeting, next.Room, log, host.Sleep, host.Now(), ActivityJournal.By.Auto,
+                        $"{c.WantWhy}; {c.Choice!.Name} declined");
+                }
             }
             outcomes[outcome] = outcomes.GetValueOrDefault(outcome) + 1;
             host.Out.WriteLine($"  {c.Meeting.Start:ddd dd/MM HH:mm} {c.Meeting.Subject}: {message}");
-            if (outcome is Outcome.MayHaveGone or Outcome.Declined)
+            if (outcome is Outcome.MayHaveGone || (outcome is Outcome.Declined && !retryHeld))
             {
                 c.Status = outcome == Outcome.MayHaveGone ? Status.MayHaveGone : Status.GaveUp;
                 c.StatusWhy = message;
@@ -266,14 +312,33 @@ public static class Cli
             host.Out.WriteLine(summary + " (nothing changed)");
         else
         {
-            var did = book.Count == 0 ? "nothing booked"
+            var did = outcomes.Count == 0 ? "nothing booked"
                 : string.Join(", ", outcomes.Select(kv => $"{kv.Value} {kv.Key.ToString().ToLowerInvariant()}"));
+            if (held > 0)
+                did += $"; paused: would ask {held} room{(held == 1 ? "" : "s")}, nothing sent (the first run after the pause works it out again)";
             host.Out.WriteLine($"{summary}; {did}; {raised} item(s) raised");
             var (took, asleep) = elapsed();
             log($"{summary}; {did}; {raised} item(s) raised (took {Took(took)}{AwakeClock.AsleepNote(asleep)})");
         }
         return outcomes.ContainsKey(Outcome.MayHaveGone) ? 1 : 0;
     }
+
+    /// <summary>The write door (background-tools-lib's WriteDoor, 0.4.0): the pause gate, read afresh before every room
+    /// request, by a run (Actor.Auto) or by `book --yes` (Actor.Hand). A pause_file that's there but won't read holds
+    /// every request. No review item for a held request: the next run re-derives it. No outbound guard: the request is
+    /// a meeting the owner already has, to a room.</summary>
+    internal static WriteDoor Door(Config config, CliHost host, System.Action<string> log) => WriteDoor.Open(new DoorOptions
+    {
+        Tool = Prog,
+        PauseFile = config.PauseFile,
+        Log = log,
+        Clock = Clock(host),
+        Zone = config.TimeZone,
+    });
+
+    private static Func<DateTimeOffset> Clock(CliHost host) => () => new DateTimeOffset(host.Now());
+
+    private static string Capital(string text) => text.Length == 0 ? text : char.ToUpperInvariant(text[0]) + text[1..];
 
     /// <summary>"5.2 s": how long a run took, for its done line in the log (0.3.4).</summary>
     internal static string Took(TimeSpan time) => $"{time.TotalSeconds.ToString("0.0", En)} s";
@@ -375,10 +440,20 @@ public static class Cli
             : "  how    the invitation forwarded to the room, as Outlook's Add room does (Exchange tells the organiser)");
         if (!options.Yes)
         {
+            var gate = Pause.Read(config.PauseFile).For(Prog, Clock(host)());
+            if (gate.Holds(Actor.Hand))
+                host.Out.WriteLine($"{Capital(gate.Describe(Clock(host)(), config.TimeZone)!)}: --yes is refused while it lasts.");
+            else if (gate.Paused)
+                host.Out.WriteLine($"{Capital(gate.Describe(Clock(host)(), config.TimeZone)!)}: --yes still books it, as you run it by hand.");
             host.Out.WriteLine("Nothing sent. Run again with --yes to book it.");
             return 0;
         }
         var log = Logger.Create(config.LogFile, null, clock: host.Now);
+        // By hand: a soft pause lets it go (said), a hard one (or a pause file that won't read) refuses it, exit 2.
+        var pass = Door(config, host, log).Check(Actor.Hand, "room request");
+        if (!pass.Go)
+            return pass.Refuse(host.Err);
+        pass.Say(host.Out);
         state.Skipped.Remove(m.Key);
         var (outcome, message) = Booker.Book(config, calendar, state, m, room, log, host.Sleep, host.Now(), ActivityJournal.By.Hand, null);
         state.Save(config.StateFile);
